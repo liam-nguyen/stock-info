@@ -84,6 +84,10 @@ describe("config", () => {
       dbPath: "/data/stock.db",
       schedulerTickMs: 60000,
       schedulerEnabled: true,
+      llmBaseUrl: "http://llm-gateway:8096",
+      llmModel: "deepseek-v4.1-flash",
+      llmTimeoutMs: 22000,
+      riskFreeRate: 0.04,
     });
   });
 

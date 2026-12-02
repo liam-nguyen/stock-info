@@ -17,7 +17,7 @@ export interface YahooModuleData {
 export type ChartInterval = "1d" | "1wk" | "1mo";
 
 /** quoteSummary modules used by the /earnings route. */
-export type QuoteSummaryModuleNames = ("calendarEvents" | "earnings" | "earningsHistory" | "earningsTrend")[];
+export type QuoteSummaryModuleNames = ("calendarEvents" | "earnings" | "earningsHistory" | "earningsTrend" | "summaryDetail")[];
 
 function hasNonEmptyOptionsPayload(raw: unknown): boolean {
     if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {

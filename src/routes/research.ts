@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { getDashboard, getFilings, getSources, getTenK, searchRaw, searchSymbols } from "../research/service";
 import { getStore } from "../watch/store";
+import { EvalError, evaluateOption, listExpirations } from "../options/evaluate";
 
 const SYMBOL = /^[A-Z0-9.-]{1,10}$/;
 
@@ -114,4 +115,57 @@ researchRouter.get("/:symbol/reports/:accession", (req, res) => {
         return res.status(404).json({ error: `Section ${section} not found in this report.` });
     }
     return res.json({ ...found.meta, section, text: text.slice(0, 120_000), truncated: text.length > 120_000 });
+});
+
+const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Expirations for a stock's options, and with `?date=` the strikes available that day (feeds the option evaluator's form). */
+researchRouter.get("/:symbol/option-expirations", async (req, res, next) => {
+    try {
+        const symbol = String(req.params.symbol).toUpperCase();
+        if (!SYMBOL.test(symbol)) {
+            return res.status(400).json({ error: "Invalid symbol." });
+        }
+        const date = typeof req.query.date === "string" && req.query.date ? req.query.date : undefined;
+        if (date !== undefined && !DAY_ONLY.test(date)) {
+            return res.status(400).json({ error: "date must look like 2027-01-15." });
+        }
+        return res.json(await listExpirations(symbol, date));
+    } catch (error) {
+        if (error instanceof EvalError) {
+            return res.status(error.status).json({ error: error.message, choices: error.choices });
+        }
+        return next(error);
+    }
+});
+
+/** Evaluate one option position: numbers, rule checks and a written read. Education and risk screening, not advice. */
+researchRouter.get("/:symbol/option-eval", async (req, res, next) => {
+    try {
+        const symbol = String(req.params.symbol).toUpperCase();
+        const q = req.query;
+        const type = q.type === "put" ? "put" : q.type === "call" || q.type === undefined ? "call" : null;
+        const side = q.side === "sell" ? "sell" : q.side === "buy" || q.side === undefined ? "buy" : null;
+        const strike = Number(q.strike);
+        const qty = q.qty === undefined || q.qty === "" ? 1 : Number(q.qty);
+        const expiry = typeof q.expiry === "string" ? q.expiry : "";
+        if (!SYMBOL.test(symbol) || type === null || side === null) {
+            return res.status(400).json({ error: "Use a valid symbol, type=call|put and side=buy|sell." });
+        }
+        if (!Number.isFinite(strike) || strike <= 0 || strike > 100000) {
+            return res.status(400).json({ error: "strike must be a positive number." });
+        }
+        if (!Number.isInteger(qty) || qty < 1 || qty > 1000) {
+            return res.status(400).json({ error: "qty must be a whole number from 1 to 1000 contracts." });
+        }
+        if (!DAY_ONLY.test(expiry)) {
+            return res.status(400).json({ error: "expiry must look like 2027-01-15." });
+        }
+        return res.json(await evaluateOption({ symbol, type, side, strike, expiry, qty }, { narrate: q.narrate !== "0" }));
+    } catch (error) {
+        if (error instanceof EvalError) {
+            return res.status(error.status).json({ error: error.message, choices: error.choices });
+        }
+        return next(error);
+    }
 });

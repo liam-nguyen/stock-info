@@ -2,7 +2,7 @@
  * The routes graph-api turns into fields (its scripts/gen_ops.py reads /openapi.json from every API). Hand-written because
  * this service has no framework that generates one; tests/openapi.test.ts fails when a router path is missing here.
  */
-type Param = { name: string; in: "path" | "query"; required?: boolean; type?: "string" | "integer" };
+type Param = { name: string; in: "path" | "query"; required?: boolean; type?: "string" | "integer" | "number" };
 
 const op = (method: "get" | "put" | "delete" | "post", summary: string, params: Param[]) => ({
     [method]: {
@@ -31,6 +31,8 @@ export const openApiSpec = {
         "/research/{symbol}/10k": get("Research annual report", [symbol, { name: "section", in: "query" }]),
         "/research/{symbol}/reports": get("Research kept reports", [symbol]),
         "/research/{symbol}/reports/{accession}": get("Research kept report", [symbol, { name: "accession", in: "path" }, { name: "section", in: "query" }]),
+        "/research/{symbol}/option-expirations": get("Research option expirations", [symbol, { name: "date", in: "query" }]),
+        "/research/{symbol}/option-eval": get("Research option eval", [symbol, { name: "type", in: "query" }, { name: "side", in: "query" }, { name: "strike", in: "query", required: true, type: "number" }, { name: "expiry", in: "query", required: true }, { name: "qty", in: "query", type: "integer" }, { name: "narrate", in: "query" }]),
         "/watchlist": get("Watchlist", []),
         "/watchlist/events": get("Watchlist events", [{ name: "limit", in: "query", type: "integer" }, { name: "symbol", in: "query" }]),
         "/watchlist/{symbol}": { ...op("put", "Watchlist add", [symbol]), ...op("delete", "Watchlist remove", [symbol]) },

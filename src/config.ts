@@ -23,4 +23,10 @@ export const config = {
     /** Watchlist scheduler: how often it looks for due work, and whether it runs at all (tests and one-off scripts turn it off). */
     schedulerTickMs: Number(process.env.SCHEDULER_TICK_MS ?? 60_000),
     schedulerEnabled: (process.env.SCHEDULER_ENABLED ?? "1") !== "0",
+    /** Option evaluation: the house LLM gateway (reachable as llm-gateway on the redis_default network) and the model for the written read. */
+    llmBaseUrl: process.env.LLM_BASE_URL ?? "http://llm-gateway:8096",
+    llmModel: process.env.LLM_MODEL ?? "deepseek-v4.1-flash",
+    llmTimeoutMs: Number(process.env.LLM_TIMEOUT_MS ?? 22_000),
+    /** Option evaluation: the risk-free rate used in the pricing model (fraction). */
+    riskFreeRate: Number(process.env.RISK_FREE_RATE ?? 0.04),
 };
