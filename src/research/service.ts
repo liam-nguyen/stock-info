@@ -3,7 +3,8 @@ import { config } from "../config";
 import { YahooFinanceService } from "../services/YahooFinanceService";
 import { curate } from "./curate";
 import { highlights, type Highlight } from "./guide";
-import { loadTenK, passagesOf, searchPassages, ITEM_ORDER, ITEM_TITLES, type TenK } from "./filings";
+import { loadTenK, passagesFromSections, passagesOf, searchPassages, ITEM_ORDER, ITEM_TITLES, QITEM_ORDER, QITEM_TITLES, type TenK } from "./filings";
+import { getStore } from "../watch/store";
 import { fetchSubmissions, filingList, lookupCompany, secProvider, type Company } from "./providers/edgar";
 import { finnhubProvider } from "./providers/finnhub";
 import { yahooProvider } from "./providers/yahoo";
@@ -18,12 +19,12 @@ const CACHE_VERSION = "v2";
 const key = (kind: string, symbol: string): string => `stock-api:research:${CACHE_VERSION}:${kind}:${symbol}`;
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-async function report(p: Provider, symbol: string): Promise<SourceReport> {
+async function report(p: Provider, symbol: string, force = false): Promise<SourceReport> {
     if (!p.enabled()) {
         return { id: p.id, label: p.label, status: "skipped", error: p.disabledReason(), fetchedAt: Date.now(), facts: [] };
     }
     try {
-        const c = await cached<Fact[]>(key(p.id, symbol), config.researchFactsTtlSeconds, () => p.fetch(symbol));
+        const c = await cached<Fact[]>(key(p.id, symbol), config.researchFactsTtlSeconds, () => p.fetch(symbol), { force });
         return { id: p.id, label: p.label, status: "ok", fetchedAt: c.fetchedAt, stale: c.stale || undefined, facts: c.value };
     } catch (error) {
         return { id: p.id, label: p.label, status: "error", error: message(error), fetchedAt: Date.now(), facts: [] };
@@ -33,6 +34,11 @@ async function report(p: Provider, symbol: string): Promise<SourceReport> {
 /** Every source, side by side, nothing merged. One source failing never fails the rest. */
 export async function getSources(symbol: string): Promise<SourceReport[]> {
     return Promise.all(PROVIDERS.map((p) => report(p, symbol)));
+}
+
+/** Fetch the named sources again now, ignoring the cache (the watchlist scheduler's refresh). */
+export async function refreshSources(symbol: string, ids?: string[]): Promise<SourceReport[]> {
+    return Promise.all(PROVIDERS.map((p) => (!ids || ids.includes(p.id) ? report(p, symbol, true) : report(p, symbol))));
 }
 
 export interface Dashboard {
@@ -61,7 +67,7 @@ export async function getDashboard(symbol: string): Promise<Dashboard> {
     };
 }
 
-async function company(symbol: string): Promise<Company> {
+export async function company(symbol: string): Promise<Company> {
     const c = await cached<Company | null>(key("cik", symbol), 60 * 60 * 24 * 30, () => lookupCompany(symbol));
     if (!c.value) {
         throw new Error(`SEC has no company filed under ${symbol}`);
@@ -125,7 +131,18 @@ export async function searchRaw(symbol: string, opts: { q?: string; source?: str
     let note: string | undefined;
     if (q && (!opts.source || opts.source === "sec")) {
         try {
-            passages = searchPassages(passagesOf(await latestTenK(symbol)), q, 12);
+            const kept = getStore().listReports(symbol);
+            if (kept.length > 0) {
+                // A bookmarked company: search every report we keep (both annual reports and the quarters), newest first.
+                const all = kept.flatMap((m) => {
+                    const r = getStore().getReport(m.accession);
+                    const tenQ = m.form === "10-Q";
+                    return r ? passagesFromSections(`${m.form} filed ${m.filed}`, m.url, r.sections, tenQ ? QITEM_ORDER : ITEM_ORDER, tenQ ? QITEM_TITLES : ITEM_TITLES) : [];
+                });
+                passages = searchPassages(all, q, 12);
+            } else {
+                passages = searchPassages(passagesOf(await latestTenK(symbol)), q, 12);
+            }
         } catch (error) {
             note = `Annual report text unavailable: ${message(error)}`;
         }

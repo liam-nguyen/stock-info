@@ -18,4 +18,9 @@ export const config = {
     /** Research caches: facts refresh hourly; filings change rarely. */
     researchFactsTtlSeconds: Number(process.env.RESEARCH_FACTS_TTL_SECONDS ?? 60 * 60),
     researchFilingTtlSeconds: Number(process.env.RESEARCH_FILING_TTL_SECONDS ?? 60 * 60 * 24 * 7),
+    /** Watchlist: where bookmarks, kept reports and the change feed live (a mounted volume in production). */
+    dbPath: process.env.STOCK_DB_PATH ?? "/data/stock.db",
+    /** Watchlist scheduler: how often it looks for due work, and whether it runs at all (tests and one-off scripts turn it off). */
+    schedulerTickMs: Number(process.env.SCHEDULER_TICK_MS ?? 60_000),
+    schedulerEnabled: (process.env.SCHEDULER_ENABLED ?? "1") !== "0",
 };

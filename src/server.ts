@@ -2,6 +2,7 @@ import "dotenv/config";
 import { createApp } from "./app";
 import { config } from "./config";
 import { ensureRedisConnected } from "./lib/redis";
+import { startScheduler } from "./watch/scheduler";
 
 const start = async () => {
     await ensureRedisConnected();
@@ -10,6 +11,7 @@ const start = async () => {
     app.listen(config.port, () => {
         console.log(`Server listening on port ${config.port}`);
     });
+    startScheduler();
 };
 
 start().catch((error) => {

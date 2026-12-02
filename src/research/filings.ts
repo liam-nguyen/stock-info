@@ -47,6 +47,52 @@ export function splitSections(text: string): Record<string, string> {
     return out;
 }
 
+/** 10-Q Items are numbered again in Part II, so keys carry the part: `I-2` is MD&A, `II-1A` risk factors. */
+export const QITEM_TITLES: Record<string, string> = {
+    "I-1": "Financial statements",
+    "I-2": "Management's discussion (MD&A)",
+    "I-3": "Market risk",
+    "I-4": "Controls and procedures",
+    "II-1": "Legal proceedings",
+    "II-1A": "Risk factors",
+    "II-2": "Share sales and buybacks",
+    "II-5": "Other information",
+};
+export const QITEM_ORDER = ["I-1", "I-2", "I-3", "I-4", "II-1", "II-1A", "II-2", "II-5"];
+
+const PART_RE = /(?:^|\n)\s*part\s+(II|I)\b/gi;
+
+export function splitQuarterSections(text: string): Record<string, string> {
+    const parts = [...text.matchAll(PART_RE)].map((m) => ({ part: m[1].toUpperCase(), at: m.index }));
+    const marks: { key: string; at: number }[] = [];
+    for (const m of text.matchAll(ITEM_RE)) {
+        const at = m.index + (m[0].startsWith("\n") ? 1 : 0);
+        const part = [...parts].reverse().find((p) => p.at <= at)?.part ?? "I";
+        marks.push({ key: `${part}-${m[1].toUpperCase()}`, at });
+    }
+    const best: Record<string, string> = {};
+    marks.forEach((mark, i) => {
+        const end = marks[i + 1]?.at ?? text.length;
+        const body = text.slice(mark.at, end).trim();
+        if (body.length > (best[mark.key]?.length ?? 0)) {
+            best[mark.key] = body;
+        }
+    });
+    const out: Record<string, string> = {};
+    for (const key of QITEM_ORDER) {
+        if (best[key] && best[key].length > 200) {
+            out[key] = best[key];
+        }
+    }
+    return out;
+}
+
+/** Fetch one filing document and cut it into sections (10-K by Item, 10-Q by Part and Item). */
+export async function loadSections(form: string, url: string): Promise<Record<string, string>> {
+    const text = htmlToText(await getText(url, config.secUserAgent));
+    return form === "10-Q" ? splitQuarterSections(text) : splitSections(text);
+}
+
 export interface TenK {
     form: string;
     filed: string;
@@ -62,11 +108,17 @@ export async function loadTenK(filing: { form: string; filed: string; period?: s
 
 /** Paragraphs merged to a readable size, each tagged with where in the filing it came from. */
 export function passagesOf(tenk: TenK, source = "sec"): Passage[] {
-    const label = `${tenk.form} filed ${tenk.filed}`;
+    return passagesFromSections(`${tenk.form} filed ${tenk.filed}`, tenk.url, tenk.sections, ITEM_ORDER, ITEM_TITLES, source);
+}
+
+/** The same for any report: `order` lists the section keys in reading order, `titles` names them (`Item 1A Risk factors`). */
+export function passagesFromSections(label: string, url: string, sections: Record<string, string>, order: string[], titles: Record<string, string>, source = "sec"): Passage[] {
     const out: Passage[] = [];
-    for (const key of ITEM_ORDER.filter((k) => tenk.sections[k])) {
-        const body = tenk.sections[key];
-        const where = `${label} · Item ${key} ${ITEM_TITLES[key] ?? ""}`.trim();
+    const tenk = { sections, url };
+    for (const key of order.filter((k) => sections[k])) {
+        const body = sections[key];
+        const place = key.includes("-") ? `Part ${key.split("-")[0]} Item ${key.split("-")[1]}` : `Item ${key}`;
+        const where = `${label} · ${place} ${titles[key] ?? ""}`.trim();
         let buf = "";
         for (const para of body.split("\n")) {
             const p = para.trim();

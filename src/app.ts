@@ -7,6 +7,7 @@ import { stocksRouter } from "./routes/stocks";
 import { bullionsRouter } from "./routes/bullions";
 import { ratesRouter } from "./routes/rates";
 import { researchRouter } from "./routes/research";
+import { watchlistRouter } from "./routes/watchlist";
 import { openApiSpec } from "./research/openapi";
 
 export const createApp = () => {
@@ -38,6 +39,7 @@ export const createApp = () => {
 
     app.use("/stocks", stocksRouter);
     app.use("/research", researchRouter);
+    app.use("/watchlist", watchlistRouter);
     app.use("/options", optionsRouter);
     app.use("/bullions", bullionsRouter);
     app.use("/rates", ratesRouter);

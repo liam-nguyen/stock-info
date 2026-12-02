@@ -17,7 +17,7 @@ export interface Cached<T> {
  * old value marked stale. The record lives 24 times longer than it stays fresh, so a long outage still has something to show.
  * Redis being down only means no caching.
  */
-export async function cached<T>(key: string, freshSeconds: number, load: () => Promise<T>): Promise<Cached<T>> {
+export async function cached<T>(key: string, freshSeconds: number, load: () => Promise<T>, opts: { force?: boolean } = {}): Promise<Cached<T>> {
     let old: Stored<T> | null;
     try {
         const raw = await getRedisClient().get(key);
@@ -25,7 +25,7 @@ export async function cached<T>(key: string, freshSeconds: number, load: () => P
     } catch {
         old = null;
     }
-    if (old && Date.now() - old.fetchedAt < freshSeconds * 1000) {
+    if (!opts.force && old && Date.now() - old.fetchedAt < freshSeconds * 1000) {
         return { value: old.value, fetchedAt: old.fetchedAt, stale: false };
     }
     try {

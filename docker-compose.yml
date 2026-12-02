@@ -12,6 +12,9 @@ services:
       resources:
         limits:
           memory: 320M
+    volumes:
+      # bookmarks, kept reports and the change feed (SQLite); the nightly homelab-data backup picks this folder up
+      - /home/liam/homelab-data/stock-api:/data
     ports:
       - "127.0.0.1:${HOST_PORT:-38081}:3000"
     networks:

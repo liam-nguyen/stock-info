@@ -81,6 +81,9 @@ describe("config", () => {
       secUserAgent: "stock-api-research (self-hosted)",
       researchFactsTtlSeconds: 3600,
       researchFilingTtlSeconds: 604800,
+      dbPath: "/data/stock.db",
+      schedulerTickMs: 60000,
+      schedulerEnabled: true,
     });
   });
 

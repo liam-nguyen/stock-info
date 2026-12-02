@@ -246,3 +246,20 @@ If Redis is running in another container, make sure `REDIS_HOST` resolves from t
 **Config**: `FINNHUB_API_KEY` (optional), `SEC_USER_AGENT` (SEC asks automated clients to declare a contact; the default generic name works today, set `"Name contact@example.com"` if SEC starts refusing filing documents).
 
 Tests: `tests/research.test.ts` (curation rules, per-source parsing with fixtures, SEC company facts, 10-K splitting and search, routes, stale serving, 404, the OpenAPI list).
+
+## Watchlist (bookmarks, kept reports, scheduled refresh)
+
+`PUT /watchlist/{symbol}` bookmarks a company; from then on stock-api keeps its data fresh by itself (an in-process scheduler ticks every minute, `SCHEDULER_TICK_MS`; state is in SQLite at `STOCK_DB_PATH`, default `/data/stock.db`, mounted from `~/homelab-data/stock-api`).
+
+| Route | |
+|---|---|
+| `GET /watchlist` | bookmarks with the latest key numbers and verdict tones, the schedule (last, next and the rule for each kind of data), next earnings, last error, and what reports are kept |
+| `PUT /watchlist/{symbol}` / `DELETE` | bookmark (starts the first pass in the background; 404 if no source knows the symbol) / stop watching (kept reports stay) |
+| `POST /watchlist/{symbol}/refresh` | run facts and filings now |
+| `GET /watchlist/events?limit=&symbol=` | the change feed: new filings, problems, "kept N reports" |
+| `GET /watchlist/{symbol}/snapshots?days=` | history of the key numbers (one row per fetch, kept 400 days) |
+| `GET /research/{symbol}/reports` / `/reports/{accession}?section=` | the kept reports (outline per report) and one section's text |
+
+**When each kind of data is fetched** (`src/watch/policy.ts`, pure functions of the clock): quotes and valuation every 15 minutes while the US market is open plus once at 16:10 ET, then nothing until the next open (holidays are not modelled); company facts (Yahoo fundamentals and analysts, SEC filed numbers) once on weekday mornings; SEC filings every 6 hours, tightening to every 30 minutes (06:00-22:00 ET weekdays) from a day before to a week after the earnings date Yahoo gives, and in the usual window for the next quarterly report (20 to 60 days after the next quarter end). A new filing also refreshes the SEC numbers immediately. A failed job is retried ten minutes later and shows as `lastError`; the other jobs are unaffected.
+
+**Which reports are kept** (`src/watch/reports.ts`): the latest and previous 10-K, every 10-Q filed after the latest 10-K (this year so far), the 10-Qs of the year the latest 10-K covers, and the 10-Qs of the year before. (The fourth quarter is inside the 10-K.) Each is split into Items (10-K: Item 1, 1A, 7, 8...; 10-Q: Part I Items 1-4, Part II Items 1, 1A...) and stored gzipped. The raw search of a bookmarked company searches all kept reports. Only filings from the last 14 days are announced as news.

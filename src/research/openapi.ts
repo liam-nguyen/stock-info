@@ -4,13 +4,15 @@
  */
 type Param = { name: string; in: "path" | "query"; required?: boolean; type?: "string" | "integer" };
 
-const get = (summary: string, params: Param[]) => ({
-    get: {
+const op = (method: "get" | "put" | "delete" | "post", summary: string, params: Param[]) => ({
+    [method]: {
         summary,
         parameters: params.map((p) => ({ name: p.name, in: p.in, required: p.in === "path" || Boolean(p.required), schema: { type: p.type ?? "string" } })),
         responses: { "200": { description: "OK", content: { "application/json": { schema: { type: "object" } } } } },
     },
 });
+
+const get = (summary: string, params: Param[]) => op("get", summary, params);
 
 const symbol: Param = { name: "symbol", in: "path" };
 
@@ -27,5 +29,12 @@ export const openApiSpec = {
         "/research/{symbol}/raw": get("Research raw", [symbol, { name: "q", in: "query" }, { name: "source", in: "query" }, { name: "limit", in: "query", type: "integer" }]),
         "/research/{symbol}/filings": get("Research filings", [symbol]),
         "/research/{symbol}/10k": get("Research annual report", [symbol, { name: "section", in: "query" }]),
+        "/research/{symbol}/reports": get("Research kept reports", [symbol]),
+        "/research/{symbol}/reports/{accession}": get("Research kept report", [symbol, { name: "accession", in: "path" }, { name: "section", in: "query" }]),
+        "/watchlist": get("Watchlist", []),
+        "/watchlist/events": get("Watchlist events", [{ name: "limit", in: "query", type: "integer" }, { name: "symbol", in: "query" }]),
+        "/watchlist/{symbol}": { ...op("put", "Watchlist add", [symbol]), ...op("delete", "Watchlist remove", [symbol]) },
+        "/watchlist/{symbol}/refresh": op("post", "Watchlist refresh", [symbol]),
+        "/watchlist/{symbol}/snapshots": get("Watchlist snapshots", [symbol, { name: "days", in: "query", type: "integer" }]),
     },
 };
