@@ -1,4 +1,4 @@
-import { asNumber, asRecord } from "../../lib/cacheBase";
+import { asArray, asNumber, asRecord } from "../../lib/cacheBase";
 import { YahooFinanceService } from "../../services/YahooFinanceService";
 import type { Fact, Provider, Unit } from "../types";
 
@@ -41,8 +41,26 @@ export function yahooFacts(symbol: string, summary: unknown): Fact[] {
     add("pe_forward", "P/E (forward)", detail.forwardPE ?? stats.forwardPE, "ratio");
     add("eps_ttm", "EPS (trailing)", stats.trailingEps, "usd", "TTM");
     add("price_to_book", "Price to book", stats.priceToBook, "ratio");
+    add("price_to_sales", "Price to sales", detail.priceToSalesTrailing12Months, "ratio", "TTM");
     // summaryDetail.dividendYield is a fraction (0.0044); show percent.
     add("dividend_yield", "Dividend yield", detail.dividendYield, "pct", "now", 100);
+    // PEG and PEGY. Yahoo publishes the PEG; the growth behind it is implied (P/E ÷ PEG). Without a PEG, fall back to the
+    // analysts' next-year earnings growth. PEGY then adds the dividend yield to the growth.
+    const pe = asNumber(detail.trailingPE);
+    const yahooPeg = asNumber(stats.pegRatio ?? stats.trailingPegRatio);
+    const nextYear = asArray(asRecord(root.earningsTrend)?.trend).map(asRecord).find((t) => t?.period === "+1y");
+    const trendGrowth = asNumber(nextYear?.growth);
+    const growthPct = pe !== null && pe > 0 && yahooPeg !== null && yahooPeg > 0 ? pe / yahooPeg : trendGrowth !== null ? trendGrowth * 100 : null;
+    const yieldPct = (asNumber(detail.dividendYield) ?? 0) * 100;
+    const derived = "derived from Yahoo";
+    if (yahooPeg !== null) {
+        add("peg", "PEG", yahooPeg, "ratio", "now");
+    } else if (pe !== null && pe > 0 && growthPct !== null && growthPct > 0) {
+        add("peg", "PEG", pe / growthPct, "ratio", derived);
+    }
+    if (pe !== null && pe > 0 && growthPct !== null && growthPct + yieldPct > 0) {
+        add("pegy", "PEGY", pe / (growthPct + yieldPct), "ratio", derived);
+    }
     add("revenue_ttm", "Revenue", fin.totalRevenue, "usd", "TTM");
     add("gross_margin", "Gross margin", fin.grossMargins, "pct", "TTM", 100);
     add("operating_margin", "Operating margin", fin.operatingMargins, "pct", "TTM", 100);

@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { curate } from "../src/research/curate";
 import { passagesOf, searchPassages, splitSections } from "../src/research/filings";
+import { highlights } from "../src/research/guide";
 import { filingList, lookupCompany, secFacts } from "../src/research/providers/edgar";
 import { finnhubFacts } from "../src/research/providers/finnhub";
 import { yahooFacts } from "../src/research/providers/yahoo";
-import type { Fact } from "../src/research/types";
+import type { CuratedItem, Fact } from "../src/research/types";
 import { installFetch, jsonResponse, textResponse } from "./helpers/fetchFake";
 import { requestApp } from "./helpers/probe";
 import { redisState } from "./helpers/redisFake";
@@ -93,6 +94,76 @@ describe("yahooFacts", () => {
     it("returns nothing for an empty answer", () => {
         expect(yahooFacts("X", {})).toEqual([]);
         expect(yahooFacts("X", null)).toEqual([]);
+    });
+});
+
+describe("PEG and PEGY", () => {
+    const by = (facts: Fact[], f: string) => facts.find((x) => x.field === f);
+
+    it("uses Yahoo's PEG, implies the growth from it, and adds the dividend yield for PEGY", () => {
+        const facts = yahooFacts("AAPL", { summaryDetail: { trailingPE: 40, dividendYield: 0.01 }, defaultKeyStatistics: { pegRatio: 4 } });
+        expect(by(facts, "peg")).toMatchObject({ value: 4, period: "now" });
+        // growth implied by the PEG is 40 / 4 = 10%; with a 1% yield: 40 / 11
+        expect(by(facts, "pegy")?.value).toBeCloseTo(40 / 11, 5);
+        expect(by(facts, "pegy")?.period).toBe("derived from Yahoo");
+    });
+
+    it("falls back to the analysts' next-year growth when Yahoo has no PEG", () => {
+        const facts = yahooFacts("X", { summaryDetail: { trailingPE: 30 }, earningsTrend: { trend: [{ period: "0y", growth: 0.05 }, { period: "+1y", growth: 0.2 }] } });
+        expect(by(facts, "peg")?.value).toBeCloseTo(1.5, 5);
+        expect(by(facts, "pegy")?.value).toBeCloseTo(1.5, 5);
+    });
+
+    it("gives neither when growth is unknown or the P/E is not positive", () => {
+        expect(by(yahooFacts("X", { summaryDetail: { trailingPE: 30 } }), "peg")).toBeUndefined();
+        expect(by(yahooFacts("X", { summaryDetail: { trailingPE: -5 }, earningsTrend: { trend: [{ period: "+1y", growth: 0.3 }] } }), "peg")).toBeUndefined();
+    });
+});
+
+const item = (field: string, value: number): CuratedItem => ({ field, label: field, value, unit: "ratio", source: "yahoo", agreement: "single", others: [] });
+
+describe("highlights: the learning cards", () => {
+    const verdict = (field: string, value: number) => highlights([item(field, value)])[0].assessment;
+
+    it("reads P/E in bands, with the edges going to the higher band", () => {
+        expect(verdict("pe_trailing", 5).tone).toBe("neutral");
+        expect(verdict("pe_trailing", 14.9)).toMatchObject({ tone: "good", label: "Reasonable" });
+        expect(verdict("pe_trailing", 15).tone).toBe("fair");
+        expect(verdict("pe_trailing", 39.4)).toMatchObject({ tone: "caution", label: "Pricey" });
+        expect(verdict("pe_trailing", 80).tone).toBe("danger");
+    });
+
+    it("reads PEG and PEGY: under 1 is cheap for the growth, over 3 is very pricey, none or negative is not meaningful", () => {
+        expect(verdict("peg", 0.8).label).toBe("Cheap for its growth");
+        expect(verdict("peg", 1.5).tone).toBe("fair");
+        expect(verdict("pegy", 2.5).tone).toBe("caution");
+        expect(verdict("pegy", 4).tone).toBe("danger");
+        expect(verdict("peg", -1).label).toBe("Not meaningful");
+    });
+
+    it("treats debt, margins and returns in the right direction", () => {
+        expect(verdict("debt_to_equity", 0.3).tone).toBe("good");
+        expect(verdict("debt_to_equity", 4).tone).toBe("danger");
+        expect(verdict("roe", 142).tone).toBe("good");
+        expect(verdict("roe", -3).tone).toBe("danger");
+        expect(verdict("profit_margin", 27.6).tone).toBe("good");
+        expect(verdict("revenue_growth_fy", -2).label).toBe("Shrinking");
+        expect(verdict("dividend_yield", 8).tone).toBe("caution");
+    });
+
+    it("carries the teaching text and the full ranges, and skips stats that are missing or not numbers", () => {
+        const [h] = highlights([item("peg", 2.2)]);
+        expect(h.learn.what).toContain("growth");
+        expect(h.learn.formula).toContain("P/E");
+        expect(h.learn.ranges.map((r) => r.label)).toEqual(["Not meaningful", "Cheap for its growth", "Fairly priced for its growth", "Pricey for its growth", "Very pricey for its growth"]);
+        expect(h.learn.ranges[0].from).toBeNull();
+        expect(h.learn.ranges.at(-1)?.to).toBeNull();
+        expect(highlights([{ ...item("pe_trailing", 1), value: "n/a" }, item("beta", 1)])).toEqual([]);
+    });
+
+    it("lists the cards in teaching order", () => {
+        const fields = ["revenue_growth_fy", "peg", "pe_trailing", "pegy", "pe_forward"].map((f) => item(f, 1));
+        expect(highlights(fields).map((h) => h.field)).toEqual(["pe_trailing", "pe_forward", "peg", "pegy", "revenue_growth_fy"]);
     });
 });
 
@@ -255,6 +326,9 @@ describe("GET /research/:symbol (dashboard)", () => {
         expect(item("price")?.source).toBe("yahoo");
         expect(item("revenue_fy")?.source).toBe("sec");
         expect(item("shares_outstanding")).toMatchObject({ source: "sec", agreement: "agree" });
+        const cards = (res.body as { highlights: { field: string; assessment: { tone: string } }[] }).highlights;
+        expect(cards.map((c) => c.field)).toEqual(expect.arrayContaining(["pe_trailing", "price_to_book", "dividend_yield", "revenue_growth_fy"]));
+        expect(cards.find((c) => c.field === "pe_trailing")?.assessment.tone).toBe("caution");
     });
 
     it("keeps working when one source fails", async () => {

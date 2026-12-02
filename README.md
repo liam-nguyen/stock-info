@@ -241,7 +241,7 @@ If Redis is running in another container, make sure `REDIS_HOST` resolves from t
 
 **How the dashboard picks one number** (`src/research/curate.ts`, the rule is written at its top): market data Yahoo first then Finnhub; filed numbers SEC first (audited, as reported), Yahoo/Finnhub only fill gaps and their figures are separate fields (`revenue_fy` vs `revenue_ttm`) because they cover different periods; the legal name and profile follow Yahoo for display. When two sources report the same field and differ by more than the field's tolerance, the order still decides, the item is marked `differs` and the others are listed. The raw view never merges.
 
-**Caching**: per source and symbol in Redis (`stock-api:research:<kind>:<SYMBOL>`), fresh for 1 hour (`RESEARCH_FACTS_TTL_SECONDS`), 10-K text for 7 days (`RESEARCH_FILING_TTL_SECONDS`); a failed refresh serves the last good value marked `stale` (stale beats empty). One source failing never fails the others.
+**Caching**: per source and symbol in Redis (`stock-api:research:<version>:<kind>:<SYMBOL>`; the version in `service.ts` is bumped whenever provider facts change), fresh for 1 hour (`RESEARCH_FACTS_TTL_SECONDS`), 10-K text for 7 days (`RESEARCH_FILING_TTL_SECONDS`); a failed refresh serves the last good value marked `stale` (stale beats empty). One source failing never fails the others.
 
 **Config**: `FINNHUB_API_KEY` (optional), `SEC_USER_AGENT` (SEC asks automated clients to declare a contact; the default generic name works today, set `"Name contact@example.com"` if SEC starts refusing filing documents).
 

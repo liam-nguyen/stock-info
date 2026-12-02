@@ -2,6 +2,7 @@ import { asArray, asRecord } from "../lib/cacheBase";
 import { config } from "../config";
 import { YahooFinanceService } from "../services/YahooFinanceService";
 import { curate } from "./curate";
+import { highlights, type Highlight } from "./guide";
 import { loadTenK, passagesOf, searchPassages, ITEM_ORDER, ITEM_TITLES, type TenK } from "./filings";
 import { fetchSubmissions, filingList, lookupCompany, secProvider, type Company } from "./providers/edgar";
 import { finnhubProvider } from "./providers/finnhub";
@@ -12,7 +13,9 @@ import type { CuratedSection, Fact, Passage, Provider, SourceReport } from "./ty
 /** Add a provider here and it shows up in the raw view, the dashboard rules and the source list. */
 export const PROVIDERS: Provider[] = [yahooProvider, secProvider, finnhubProvider];
 
-const key = (kind: string, symbol: string): string => `stock-api:research:${kind}:${symbol}`;
+/** Bump when the facts a provider returns change shape or grow, so cached facts from the old code are not served. */
+const CACHE_VERSION = "v2";
+const key = (kind: string, symbol: string): string => `stock-api:research:${CACHE_VERSION}:${kind}:${symbol}`;
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 async function report(p: Provider, symbol: string): Promise<SourceReport> {
@@ -37,6 +40,8 @@ export interface Dashboard {
     name: string | null;
     asOf: number;
     sources: { id: string; label: string; status: SourceReport["status"]; error?: string; stale?: boolean; facts: number }[];
+    /** Key statistics as cards, each with a plain-language verdict and what the number means (for people learning). */
+    highlights: Highlight[];
     sections: CuratedSection[];
     disagreements: number;
 }
@@ -50,6 +55,7 @@ export async function getDashboard(symbol: string): Promise<Dashboard> {
         name: (items.find((i) => i.field === "name")?.value as string | undefined) ?? null,
         asOf: Date.now(),
         sources: sources.map((s) => ({ id: s.id, label: s.label, status: s.status, error: s.error, stale: s.stale, facts: s.facts.length })),
+        highlights: highlights(items),
         sections,
         disagreements: items.filter((i) => i.agreement === "differs").length,
     };
