@@ -9,4 +9,13 @@ export const config = {
     optionsCacheTtlSeconds: Number(process.env.OPTIONS_CACHE_TTL_SECONDS ?? process.env.CACHE_TTL_SECONDS ?? 60 * 60 * 24),
     refreshBaseMs: Number(process.env.REFRESH_BASE_MS ?? 60 * 60 * 1000),
     refreshJitterMaxMs: Number(process.env.REFRESH_JITTER_MAX_MS ?? 15 * 60 * 1000),
+    /** crawl4ai-api base URL — scraped fund NAVs for the quote path (lib/fundNav.ts). */
+    crawlerUrl: process.env.CRAWLER_URL ?? "http://crawl4ai-api:8091",
+    /** Research: SEC asks automated clients to declare who they are. Set `SEC_USER_AGENT="Name contact@example.com"` to read filing documents. */
+    secUserAgent: process.env.SEC_USER_AGENT ?? "stock-api-research (self-hosted)",
+    /** Research: Finnhub is used only when a key is set (free keys exist). */
+    finnhubApiKey: process.env.FINNHUB_API_KEY,
+    /** Research caches: facts refresh hourly; filings change rarely. */
+    researchFactsTtlSeconds: Number(process.env.RESEARCH_FACTS_TTL_SECONDS ?? 60 * 60),
+    researchFilingTtlSeconds: Number(process.env.RESEARCH_FILING_TTL_SECONDS ?? 60 * 60 * 24 * 7),
 };

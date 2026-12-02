@@ -17,14 +17,30 @@ const redisClient = createClient({
     password: config.redisPassword,
 });
 
+let redisAvailable = false;
+
 redisClient.on("error", (error) => {
     console.error("Redis error:", error);
 });
 
+redisClient.on("ready", () => {
+    redisAvailable = true;
+});
+
+redisClient.on("end", () => {
+    redisAvailable = false;
+});
+
+export const isRedisAvailable = (): boolean => redisAvailable;
+
 export const getRedisClient = (): RedisLikeClient => redisClient;
 
 export const ensureRedisConnected = async (): Promise<void> => {
-    if (!redisClient.isOpen) {
-        await redisClient.connect();
+    try {
+        if (!redisClient.isOpen) {
+            await redisClient.connect();
+        }
+    } catch (error) {
+        console.error("Redis connection failed — running without cache:", (error instanceof Error ? error.message : error));
     }
 };

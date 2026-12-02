@@ -4,6 +4,9 @@ node_modules/
 # Build
 dist/
 
+# Coverage reports
+coverage/
+
 # Environment
 .env
 .env.*

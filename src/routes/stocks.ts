@@ -1,7 +1,8 @@
 import { Router } from "express";
+import { parseFields, projectResultItems } from "../lib/fields";
 import { getStockQuotes } from "../services/stockService";
 
-const STOCK_SYMBOL_PATTERN = /^[A-Z0-9.\-]{1,10}$/;
+const STOCK_SYMBOL_PATTERN = /^[A-Z0-9.-]{1,10}$/;
 
 const normalizeSymbols = (rawSymbols: unknown): string[] => {
     if (typeof rawSymbols !== "string" || rawSymbols.trim() === "") {
@@ -39,10 +40,24 @@ stocksRouter.get("/", async (req, res, next) => {
         }
 
         const results = await getStockQuotes(symbols);
-        return res.status(200).json({
-            count: results.length,
-            results,
-        });
+
+        const fields = parseFields(req.query.fields);
+        if (fields.length === 0) {
+            return res.status(200).json({
+                count: results.length,
+                results,
+            });
+        }
+
+        const { items, missing } = projectResultItems(results, fields);
+        const body: { count: number; results: unknown[]; fields_missing?: string[] } = {
+            count: items.length,
+            results: items,
+        };
+        if (missing.length > 0) {
+            body.fields_missing = missing;
+        }
+        return res.status(200).json(body);
     } catch (error) {
         return next(error);
     }

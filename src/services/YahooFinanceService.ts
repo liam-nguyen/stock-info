@@ -13,6 +13,12 @@ export interface YahooModuleData {
     optionChain?: unknown;
 }
 
+/** Chart intervals supported by the /history route (subset of yahoo-finance2's chart intervals). */
+export type ChartInterval = "1d" | "1wk" | "1mo";
+
+/** quoteSummary modules used by the /earnings route. */
+export type QuoteSummaryModuleNames = ("calendarEvents" | "earnings" | "earningsHistory" | "earningsTrend")[];
+
 function hasNonEmptyOptionsPayload(raw: unknown): boolean {
     if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
         return false;
@@ -26,6 +32,10 @@ function hasNonEmptyOptionsPayload(raw: unknown): boolean {
     }
     return false;
 }
+
+export type OptionsQuery = {
+    date?: string;
+};
 
 export class YahooFinanceService {
     private readonly client: InstanceType<typeof YahooFinance>;
@@ -42,8 +52,18 @@ export class YahooFinanceService {
         return this.client.insights(symbol, undefined, SKIP_YAHOO_SCHEMA);
     }
 
-    quoteSummary(symbol: string): Promise<unknown> {
-        return this.client.quoteSummary(symbol, { modules: "all" }, SKIP_YAHOO_SCHEMA);
+    quoteSummary(symbol: string, modules: QuoteSummaryModuleNames | "all" = "all"): Promise<unknown> {
+        return this.client.quoteSummary(symbol, { modules }, SKIP_YAHOO_SCHEMA);
+    }
+
+    /** OHLCV bars via the chart module (`period1` in the past; `period2` defaults to now). */
+    chart(symbol: string, query: { period1: Date; interval: ChartInterval }): Promise<unknown> {
+        return this.client.chart(symbol, query, SKIP_YAHOO_SCHEMA);
+    }
+
+    /** Symbol and company-name lookup for the research search box. */
+    search(query: string): Promise<unknown> {
+        return this.client.search(query, { quotesCount: 8, newsCount: 0 }, SKIP_YAHOO_SCHEMA);
     }
 
     recommendationsBySymbol(symbol: string): Promise<unknown> {
@@ -63,9 +83,10 @@ export class YahooFinanceService {
         );
     }
 
-    /** Full options chain for an equity underlying (no `date` filter — cache one payload per symbol). */
-    options(symbol: string): Promise<unknown> {
-        return this.client.options(symbol, undefined, SKIP_YAHOO_SCHEMA);
+    /** Full options chain for an equity underlying (optional `date` to get a specific expiration). */
+    options(symbol: string, opts?: { date?: string }): Promise<unknown> {
+        const query = opts?.date ? { date: opts.date } : undefined;
+        return this.client.options(symbol, query as unknown as Parameters<typeof this.client.options>[1], SKIP_YAHOO_SCHEMA);
     }
 
     async fetchAllModules(symbol: string): Promise<YahooModuleData> {

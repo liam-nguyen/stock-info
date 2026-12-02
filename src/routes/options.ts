@@ -2,7 +2,7 @@ import { Router } from "express";
 import { getOptionContractQuote, getOptionsChain } from "../services/optionsService";
 
 /** Equity underlying — same as stock route (short tickers). */
-const UNDERLYING_SYMBOL_PATTERN = /^[A-Z0-9.\-]{1,10}$/;
+const UNDERLYING_SYMBOL_PATTERN = /^[A-Z0-9.-]{1,10}$/;
 
 /** OCC option root symbol (uppercase alphanumerics; length varies by series). */
 const OCC_OPTION_SYMBOL_PATTERN = /^[A-Z0-9]{15,24}$/;
@@ -117,7 +117,8 @@ optionsRouter.get("/", async (req, res, next) => {
             }
         }
 
-        const results = await Promise.all(symbols.map((symbol) => getOptionsChain(symbol)));
+        const query = expirationDay ? { date: expirationDay } : undefined;
+        const results = await Promise.all(symbols.map((symbol) => getOptionsChain(symbol, query)));
         const shaped =
             expirationDay === null
                 ? results

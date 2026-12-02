@@ -1,10 +1,14 @@
 /**
  * Some tickers are illiquid or unavailable on Yahoo; proxy to a liquid ETF and scale per-share prices.
- * NHFSMKX98 ≈ VOO × 0.1132; 87267D106 ≈ VOO × 0.357 (user-provided ratios).
+ * Ratios derived from Liam's Fidelity app NAVs ÷ proxy ETF price (refreshed 2026-09-28):
+ * NHFSMKX98 (NH 529 Fidelity 500 Index) ≈ VOO × 0.1132
+ * 87267D106 (VANG INST INDEX TR, S&P 500 trust) ≈ VOO × 0.35811
+ * 87267D205 (VANG EXT MKT IDX TR, extended-market trust) ≈ VIEIX × 1.07537
  */
 
 const NHFSMKX98 = "NHFSMKX98";
 const D87267D106 = "87267D106";
+const D87267D205 = "87267D205";
 
 export type SymbolProxyConfig = {
     underlying: string;
@@ -12,8 +16,11 @@ export type SymbolProxyConfig = {
 };
 
 const PROXY_BY_SYMBOL: Record<string, SymbolProxyConfig> = {
+    // Quote prices for NHFSMKX98 come from the live NAV source (lib/fundNav.ts); this entry only
+    // backs /history, /earnings and /options, which still fetch VOO and scale by the ratio.
     [NHFSMKX98]: { underlying: "VOO", ratio: 0.1132 },
-    [D87267D106]: { underlying: "VOO", ratio: 0.357 },
+    [D87267D106]: { underlying: "VOO", ratio: 0.35811 },
+    [D87267D205]: { underlying: "VIEIX", ratio: 1.07537 },
 };
 
 /** Yahoo quote fields that are $/share (or $ change) — scale by ratio. Omit percents, volume, marketCap. */

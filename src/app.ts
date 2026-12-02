@@ -1,7 +1,13 @@
 import compression from "compression";
 import express from "express";
+import { earningsRouter } from "./routes/earnings";
+import { historyRouter } from "./routes/history";
 import { optionsRouter } from "./routes/options";
 import { stocksRouter } from "./routes/stocks";
+import { bullionsRouter } from "./routes/bullions";
+import { ratesRouter } from "./routes/rates";
+import { researchRouter } from "./routes/research";
+import { openApiSpec } from "./research/openapi";
 
 export const createApp = () => {
     const app = express();
@@ -25,8 +31,18 @@ export const createApp = () => {
         res.status(200).json({ status: "ok" });
     });
 
+    /** graph-api reads this to turn the routes into fields (see research/openapi.ts). */
+    app.get("/openapi.json", (_req, res) => {
+        res.json(openApiSpec);
+    });
+
     app.use("/stocks", stocksRouter);
+    app.use("/research", researchRouter);
     app.use("/options", optionsRouter);
+    app.use("/bullions", bullionsRouter);
+    app.use("/rates", ratesRouter);
+    app.use("/earnings", earningsRouter);
+    app.use("/history", historyRouter);
 
     app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
         console.error(err);

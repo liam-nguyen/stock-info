@@ -2,13 +2,14 @@ import { config } from "../config";
 import { computeNextRefreshAt } from "../lib/marketSession";
 import { getRedisClient } from "../lib/redis";
 import { applyPriceProxyToYahooData, resolveFetchSymbol } from "../lib/symbolProxy";
+import { CacheRecordShape, finalizePayload, parseCachedRecord } from "../lib/cacheBase";
 import { YahooFinanceService } from "./YahooFinanceService";
 
 export type OptionsCacheSourceStatus = "fresh" | "cached" | "stale_on_error" | "error";
 
 const yahooFinanceService = new YahooFinanceService();
 
-export interface OptionsChainCacheRecord {
+export interface OptionsChainCacheRecord extends CacheRecordShape {
     symbol: string;
     fetchedAt: number;
     nextRefreshAt: number;
@@ -26,7 +27,7 @@ export interface OptionsChainResult {
     proxyBy?: string;
 }
 
-export interface OptionContractCacheRecord {
+export interface OptionContractCacheRecord extends CacheRecordShape {
     symbol: string;
     fetchedAt: number;
     nextRefreshAt: number;
@@ -55,40 +56,10 @@ function logYahooValidationFailure(label: string, error: unknown): void {
     console.error(`[stock-api] Yahoo schema validation failed for ${label}`, withExtras.errors ?? error);
 }
 
-/** Yahoo sometimes returns `quote` as a one-element array; normalize to a single object. */
-function normalizeQuoteInPayload(data: unknown): unknown {
-    if (data === null || typeof data !== "object" || Array.isArray(data)) {
-        return data;
-    }
-    const d = data as Record<string, unknown>;
-    const q = d.quote;
-    if (Array.isArray(q) && q.length > 0 && typeof q[0] === "object" && q[0] !== null) {
-        return { ...d, quote: q[0] };
-    }
-    return data;
-}
-
-function alignUnderlyingQuoteSymbol(data: unknown, requestedUpper: string): unknown {
-    if (data === null || typeof data !== "object" || Array.isArray(data)) {
-        return data;
-    }
-    const d = data as Record<string, unknown>;
-    const q = d.quote;
-    if (q && typeof q === "object" && !Array.isArray(q)) {
-        return {
-            ...d,
-            quote: { ...(q as Record<string, unknown>), symbol: requestedUpper },
-        };
-    }
-    return data;
-}
-
-function finalizeOptionsChainPayload(data: unknown, requestedUpper: string): unknown {
-    return alignUnderlyingQuoteSymbol(normalizeQuoteInPayload(data), requestedUpper);
-}
-
-const getOptionsChainKey = (underlying: string): string =>
-    `${config.redisOptionsKeyPrefix}:${underlying}`;
+const getOptionsChainKey = (underlying: string, date?: string): string =>
+    date
+        ? `${config.redisOptionsKeyPrefix}:${underlying}:${date}`
+        : `${config.redisOptionsKeyPrefix}:${underlying}`;
 
 const getOptionContractKey = (occ: string): string =>
     `${config.redisOptionsKeyPrefix}:quote:${occ}`;
@@ -106,63 +77,38 @@ const toChainRecord = (symbol: string, data: unknown): OptionsChainCacheRecord =
     };
 };
 
+/**
+ * Cache writes are best-effort: the service is designed to run without Redis
+ * (see `ensureRedisConnected`), so a failed write must not discard data that was
+ * fetched successfully.
+ */
 const saveChainRecord = async (key: string, record: OptionsChainCacheRecord): Promise<void> => {
-    const redis = getRedisClient();
-    await redis.set(key, JSON.stringify(record), { EX: config.optionsCacheTtlSeconds });
+    try {
+        const redis = getRedisClient();
+        await redis.set(key, JSON.stringify(record), { EX: config.optionsCacheTtlSeconds });
+    } catch {
+        // Cache is an optimization — serve the fresh fetch regardless.
+    }
 };
 
 const saveContractRecord = async (key: string, record: OptionContractCacheRecord): Promise<void> => {
-    const redis = getRedisClient();
-    await redis.set(key, JSON.stringify(record), { EX: config.optionsCacheTtlSeconds });
+    try {
+        const redis = getRedisClient();
+        await redis.set(key, JSON.stringify(record), { EX: config.optionsCacheTtlSeconds });
+    } catch {
+        // Cache is an optimization — serve the fresh fetch regardless.
+    }
 };
 
-const fetchOptionsChainFromYahoo = async (requestedSymbol: string): Promise<{ data: unknown; proxyBy?: string }> => {
+const fetchOptionsChainFromYahoo = async (requestedSymbol: string, query?: { date?: string }): Promise<{ data: unknown; proxyBy?: string }> => {
     const { fetchSymbol, ratio } = resolveFetchSymbol(requestedSymbol);
-    const raw = await yahooFinanceService.options(fetchSymbol);
+    const raw = await yahooFinanceService.options(fetchSymbol, query);
     const merged =
         ratio !== 1 ? applyPriceProxyToYahooData(raw, requestedSymbol, ratio, fetchSymbol) : raw;
-    const finalized = finalizeOptionsChainPayload(merged, requestedSymbol);
+    const finalized = finalizePayload(merged, requestedSymbol);
     return ratio !== 1
         ? { data: finalized, proxyBy: fetchSymbol.toUpperCase() }
         : { data: finalized };
-};
-
-const parseChainRecord = (raw: string | null): OptionsChainCacheRecord | null => {
-    if (!raw) {
-        return null;
-    }
-    try {
-        const parsed = JSON.parse(raw) as OptionsChainCacheRecord;
-        if (
-            typeof parsed?.symbol === "string" &&
-            typeof parsed?.fetchedAt === "number" &&
-            typeof parsed?.nextRefreshAt === "number"
-        ) {
-            return parsed;
-        }
-        return null;
-    } catch {
-        return null;
-    }
-};
-
-const parseContractRecord = (raw: string | null): OptionContractCacheRecord | null => {
-    if (!raw) {
-        return null;
-    }
-    try {
-        const parsed = JSON.parse(raw) as OptionContractCacheRecord;
-        if (
-            typeof parsed?.symbol === "string" &&
-            typeof parsed?.fetchedAt === "number" &&
-            typeof parsed?.nextRefreshAt === "number"
-        ) {
-            return parsed;
-        }
-        return null;
-    } catch {
-        return null;
-    }
 };
 
 function normalizeStandaloneQuote(data: unknown): unknown {
@@ -172,16 +118,22 @@ function normalizeStandaloneQuote(data: unknown): unknown {
     return data;
 }
 
-export const getOptionsChain = async (underlyingInput: string): Promise<OptionsChainResult> => {
+export const getOptionsChain = async (underlyingInput: string, query?: { date?: string }): Promise<OptionsChainResult> => {
     const symbol = underlyingInput.trim().toUpperCase();
     const redis = getRedisClient();
-    const key = getOptionsChainKey(symbol);
-    const cachedRecord = parseChainRecord(await redis.get(key));
+    const date = query?.date;
+    const key = getOptionsChainKey(symbol, date);
+    let cachedRecord: OptionsChainCacheRecord | null = null;
+    try {
+        cachedRecord = parseCachedRecord<OptionsChainCacheRecord>(await redis.get(key));
+    } catch {
+        // Redis unavailable — will fetch fresh from Yahoo
+    }
     const now = Date.now();
 
     if (!cachedRecord) {
         try {
-            const { data, proxyBy } = await fetchOptionsChainFromYahoo(symbol);
+            const { data, proxyBy } = await fetchOptionsChainFromYahoo(symbol, query);
             const freshRecord = toChainRecord(symbol, data);
             await saveChainRecord(key, freshRecord);
             return {
@@ -208,12 +160,12 @@ export const getOptionsChain = async (underlyingInput: string): Promise<OptionsC
             status: "cached",
             fetchedAt: cachedRecord.fetchedAt,
             nextRefreshAt: cachedRecord.nextRefreshAt,
-            data: finalizeOptionsChainPayload(cachedRecord.data, symbol),
+            data: finalizePayload(cachedRecord.data, symbol),
         };
     }
 
     try {
-        const { data, proxyBy } = await fetchOptionsChainFromYahoo(symbol);
+        const { data, proxyBy } = await fetchOptionsChainFromYahoo(symbol, query);
         const freshRecord = toChainRecord(symbol, data);
         await saveChainRecord(key, freshRecord);
         return {
@@ -231,7 +183,7 @@ export const getOptionsChain = async (underlyingInput: string): Promise<OptionsC
             status: "stale_on_error",
             fetchedAt: cachedRecord.fetchedAt,
             nextRefreshAt: cachedRecord.nextRefreshAt,
-            data: finalizeOptionsChainPayload(cachedRecord.data, symbol),
+            data: finalizePayload(cachedRecord.data, symbol),
             error: error instanceof Error ? error.message : "Refresh failed, using stale cache.",
         };
     }
@@ -252,7 +204,12 @@ export const getOptionContractQuote = async (occInput: string): Promise<OptionCo
     const symbol = occInput.trim().toUpperCase();
     const redis = getRedisClient();
     const key = getOptionContractKey(symbol);
-    const cachedRecord = parseContractRecord(await redis.get(key));
+    let cachedRecord: OptionContractCacheRecord | null = null;
+    try {
+        cachedRecord = parseCachedRecord<OptionContractCacheRecord>(await redis.get(key));
+    } catch {
+        // Redis unavailable — will fetch fresh from Yahoo
+    }
     const now = Date.now();
 
     const finalize = (d: unknown) => normalizeStandaloneQuote(d);
